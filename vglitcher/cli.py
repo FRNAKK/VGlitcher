@@ -147,6 +147,12 @@ def _cmd_listen(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_gui(args: argparse.Namespace) -> int:
+    from vglitcher.gui.app import run
+
+    return run([sys.argv[0]])
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="vglitcher", description="Audio-reactive video glitcher.")
     parser.add_argument("--version", action="version", version=f"vglitcher {__version__}")
@@ -188,6 +194,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--crf", type=int, default=18, help="x264 quality, lower is better (default 18)")
     p.add_argument("--speed", default="medium", help="x264 preset: ultrafast ... veryslow (default medium)")
     p.set_defaults(func=_cmd_render)
+
+    p = sub.add_parser("gui", help="open the desktop interface")
+    p.set_defaults(func=_cmd_gui)
 
     p = sub.add_parser("devices", help="list audio input devices for live mode")
     p.set_defaults(func=_cmd_devices)

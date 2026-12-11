@@ -4,8 +4,8 @@ Versione video di [Glitcher](../glitcher): stessi effetti glitch, applicati fram
 con parametri che reagiscono all'audio. L'audio può essere quello del video stesso, un file audio
 esterno oppure un ingresso live (microfono, line-in, interfaccia audio).
 
-Stato: **0.1.0, primo passo**. Motore ed effetti funzionano da riga di comando. L'interfaccia grafica
-e l'anteprima live non sono ancora state scritte (vedi [Roadmap](#roadmap)).
+Stato: **0.2.0**. Motore, riga di comando e interfaccia grafica funzionano. L'anteprima live dal
+microfono non è ancora stata scritta (vedi [Roadmap](#roadmap)).
 
 ## Come funziona
 
@@ -42,11 +42,30 @@ python -m venv .venv
 pip install -e .
 ```
 
-Per l'ingresso live aggiungere l'extra `live`:
+Extra opzionali:
 
 ```powershell
-pip install -e ".[live]"
+pip install -e ".[gui]"     # interfaccia grafica (PySide6)
+pip install -e ".[live]"    # ingresso audio dal vivo (sounddevice)
 ```
+
+## Interfaccia grafica
+
+```powershell
+vglitcher gui
+```
+
+La finestra ha tre parti:
+
+- **Sinistra**: la catena di effetti. Si aggiunge un effetto dal menu, si spunta/deseleziona per
+  attivarlo, si riordina con Su/Giù, si rimuove.
+- **Centro**: anteprima del frame scelto con il cursore, che si aggiorna mentre si modificano i valori.
+- **Destra**: i parametri dell'effetto selezionato. Ogni parametro numerico ha, accanto al valore,
+  il menu **Audio** (rms, sub, low, mid, high, onset) e la quantità (da -1 a 1). Con "No audio" il
+  parametro resta fisso.
+
+Dalla barra in alto: apri un video, scegli un file audio esterno (oppure torna all'audio del video),
+carica o salva un preset, esegui il render (Ctrl+R) con la risoluzione scelta.
 
 ## Uso da riga di comando
 
@@ -118,6 +137,8 @@ vglitcher/
   audio.py     analisi audio offline e in tempo reale (LiveAnalyzer)
   chain.py     catene, binding, parsing dei parametri da riga di comando
   render.py    ciclo di render: frame -> effetti -> frame
+  project.py   progetto: video, audio, catena e binding (senza Qt)
+  gui/         interfaccia PySide6: finestra, pannello parametri, worker in background
   preset.py    salvataggio e caricamento dei preset JSON
   live.py      ingresso audio dal vivo (sounddevice, import pigro)
   cli.py       comandi `vglitcher ...`
@@ -136,10 +157,10 @@ python -m pytest -q
 
 ## Roadmap
 
-- Interfaccia grafica (PySide6) con editor dei binding: scegliere sorgente, quantità e curva per ogni parametro.
 - Anteprima live: l'audio dal microfono pilota la preview del video in tempo reale.
+- Curve di risposta per i binding (lineare, esponenziale, soglia).
 - Effetti temporali (datamosh, echi tra frame) che tengono conto del frame precedente.
-- Curve di risposta (lineare, esponenziale, soglia) e gate per i binding.
+- Gate per i binding (soglia sotto cui il suono non conta).
 - Maschere e blend per passo: il motore le applica già, ma la CLI non le espone ancora.
 
 ## Note

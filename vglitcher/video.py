@@ -212,3 +212,19 @@ class VideoWriter:
                 self.close()
             except FFmpegError:
                 pass
+
+
+def read_frame_at(path: str | Path, index: int, fps: float, width: int, height: int) -> np.ndarray:
+    """One frame (H, W, 3) uint8 RGB at a frame index, scaled to width x height."""
+    seconds = max(index, 0) / float(fps)
+    cmd = [
+        ffmpeg_path(), "-hide_banner", "-loglevel", "error", "-nostdin",
+        "-ss", f"{seconds:.6f}", "-i", str(path), "-an",
+        "-vf", f"scale={width}:{height}:flags=lanczos",
+        "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
+    ]
+    proc = subprocess.run(cmd, capture_output=True, creationflags=_NO_WINDOW)
+    expected = width * height * 3
+    if proc.returncode != 0 or len(proc.stdout) != expected:
+        raise FFmpegError(f"cannot read frame {index} of {path}: {proc.stderr.decode('utf-8', 'replace').strip()}")
+    return np.frombuffer(proc.stdout, dtype=np.uint8).reshape(height, width, 3).copy()
