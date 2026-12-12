@@ -1,43 +1,62 @@
-"""Background work for the window: frame previews and renders run off the UI thread."""
+"""Background work for the window: frame previews, audio analysis and renders run off the UI thread."""
 
 from __future__ import annotations
 
-from typing import Callable
-
 from PySide6.QtCore import QObject, QRunnable, QThread, Signal
 
-from vglitcher.audio import FeatureTrack
 from vglitcher.project import preview_frame_for
-from vglitcher.render import RenderSettings, render
-from vglitcher.video import VideoInfo
+from vglitcher.render import RenderSettings
 
 
-class PreviewSignals(QObject):
-    done = Signal(int, object)  # generation, RGB array
-    failed = Signal(int, str)
+class PreviewBridge(QObject):
+    """Carries preview results from the worker thread to the window. Owned by the window,
+    so it outlives every task: signals are queued to the UI thread."""
+
+    done = Signal(object)  # RGB array
+    failed = Signal(str)
 
 
 class PreviewTask(QRunnable):
-    """Renders one preview frame. Skips the work if a newer request has been made since."""
+    """Renders one preview frame from a snapshot of the project."""
 
-    def __init__(self, generation: int, is_current: Callable[[int], bool], args: tuple) -> None:
+    def __init__(self, bridge: PreviewBridge, args: tuple) -> None:
         super().__init__()
-        self.generation = generation
-        self._is_current = is_current
+        self._bridge = bridge
         self._args = args
-        self.signals = PreviewSignals()
 
     def run(self) -> None:
-        if not self._is_current(self.generation):
-            return
         try:
-            # The audio analysis runs here too, so a long file never blocks the window.
-            path, info, steps, bindings, track_getter, index, width = self._args
-            frame = preview_frame_for(path, info, steps, bindings, track_getter(), index, width)
-        except Exception as exc:  # shown in the status bar, not raised on the worker thread
-            self.signals.failed.emit(self.generation, str(exc))
+            frame = preview_frame_for(*self._args)
+        except Exception as exc:  # reported in the status bar, not raised on the worker thread
+            self._emit(self._bridge.failed, str(exc))
             return
-        self.signals.done.emit(self.generation, frame)
+        self._emit(self._bridge.done, frame)
+
+    @staticmethod
+    def _emit(signal, value) -> None:
+        try:
+            signal.emit(value)
+        except RuntimeError:
+            pass  # the window was closed while this frame was rendering
+
+
+class AnalyzeThread(QThread):
+    """Decodes the audio and computes the per-frame features, so long files never block the window."""
+
+    succeeded = Signal()
+    failed = Signal(str)
+
+    def __init__(self, project) -> None:
+        super().__init__()
+        self._project = project
+
+    def run(self) -> None:
+        try:
+            self._project.audio_track()
+        except Exception as exc:
+            self.failed.emit(str(exc))
+            return
+        self.succeeded.emit()
 
 
 class RenderThread(QThread):

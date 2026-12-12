@@ -14,12 +14,12 @@ from typing import Any, Sequence
 import numpy as np
 
 from vglitcher import preset as preset_io
-from vglitcher.audio import FEATURES, FeatureTrack
+from vglitcher.audio import FEATURES, FeatureTrack, analyze_samples
 from vglitcher.chain import Binding, build_step, coerce_value, find_param, validate_bindings
 from vglitcher.pipeline import PipelineStep
 from vglitcher.registry import all_effects
-from vglitcher.render import RenderSettings, apply_chain, audio_features_for, render
-from vglitcher.video import VideoInfo, probe, read_frame_at
+from vglitcher.render import ANALYSIS_RATE, RenderSettings, apply_chain, render
+from vglitcher.video import VideoInfo, decode_audio, probe, read_frame_at
 
 
 def preview_frame_for(
@@ -27,14 +27,14 @@ def preview_frame_for(
     info: VideoInfo,
     steps: Sequence[PipelineStep],
     bindings: Sequence[Binding],
-    track: FeatureTrack | None,
+    features: dict[str, float] | None,
     index: int,
     width: int = 640,
 ) -> np.ndarray:
     """Frame ``index`` with the chain applied, as RGB uint8 ``width`` pixels wide.
 
-    Takes plain arguments instead of a Project so a worker thread can run it on a
-    snapshot while the interface keeps editing.
+    ``features`` are the audio values for this frame (zeros when None). Plain arguments
+    instead of a Project let a worker thread run it on a snapshot while the UI keeps editing.
     """
     index = min(max(int(index), 0), max((info.frame_count or 1) - 1, 0))
     width = max(2, width // 2 * 2)
@@ -45,7 +45,7 @@ def preview_frame_for(
     rgba = np.empty((height, width, 4), dtype=np.uint8)
     rgba[..., :3] = rgb
     rgba[..., 3] = 255
-    features = track.at(index) if track is not None else {name: 0.0 for name in FEATURES}
+    features = features if features is not None else {name: 0.0 for name in FEATURES}
     out = apply_chain(rgba, steps, bindings, features)
     return np.ascontiguousarray(out[..., :3])
 
@@ -60,7 +60,9 @@ class Project:
         self.bindings: list[Binding] = []
         self._track: FeatureTrack | None = None
         self._track_key: tuple | None = None
-        self._track_lock = threading.Lock()
+        self._samples: np.ndarray | None = None
+        self._samples_key: tuple | None = None
+        self._track_lock = threading.RLock()
 
     # --- input -----------------------------------------------------------
 
@@ -152,17 +154,36 @@ class Project:
 
     # --- audio analysis -------------------------------------------------
 
+    def audio_samples(self) -> np.ndarray | None:
+        """Mono samples of the audio source at the analysis rate, decoded once and cached."""
+        source = self.audio_source
+        if source is None:
+            return None
+        with self._track_lock:
+            if self._samples is None or self._samples_key != source:
+                self._samples = decode_audio(source, sample_rate=ANALYSIS_RATE)
+                self._samples_key = source
+            return self._samples
+
     def audio_track(self) -> FeatureTrack | None:
         """Per-frame audio features for the current audio source, cached until it changes."""
-        source = self.audio_source
-        if source is None or self.info is None:
+        if self.audio_source is None or self.info is None:
             return None
-        key = (source, self.info.fps, self.frame_count)
+        key = (self.audio_source, self.info.fps, self.frame_count)
         with self._track_lock:
             if self._track is None or self._track_key != key:
-                self._track = audio_features_for(source, self.info.fps, self.frame_count or None)
+                samples = self.audio_samples()
+                self._track = analyze_samples(samples, ANALYSIS_RATE, self.info.fps, self.frame_count or None)
                 self._track_key = key
             return self._track
+
+    def cached_track(self) -> FeatureTrack | None:
+        """The audio track if it is already computed, else None. Never blocks on analysis."""
+        if self.audio_source is None or self.info is None:
+            return None
+        key = (self.audio_source, self.info.fps, self.frame_count)
+        with self._track_lock:
+            return self._track if self._track is not None and self._track_key == key else None
 
     # --- preview and render ----------------------------------------------
 
@@ -170,7 +191,9 @@ class Project:
         if self.info is None or self.input_path is None:
             raise ValueError("open a video first")
         steps, bindings = self.snapshot()
-        return preview_frame_for(self.input_path, self.info, steps, bindings, self.audio_track(), index, width)
+        track = self.audio_track()
+        features = track.at(index) if track is not None else None
+        return preview_frame_for(self.input_path, self.info, steps, bindings, features, index, width)
 
     def render_to(self, output: str | Path, settings: RenderSettings, progress=None):
         if self.input_path is None:

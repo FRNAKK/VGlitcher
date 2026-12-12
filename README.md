@@ -4,8 +4,7 @@ Versione video di [Glitcher](../glitcher): stessi effetti glitch, applicati fram
 con parametri che reagiscono all'audio. L'audio può essere quello del video stesso, un file audio
 esterno oppure un ingresso live (microfono, line-in, interfaccia audio).
 
-Stato: **0.2.0**. Motore, riga di comando e interfaccia grafica funzionano. L'anteprima live dal
-microfono non è ancora stata scritta (vedi [Roadmap](#roadmap)).
+Stato: **0.3.0**. Motore, riga di comando, interfaccia grafica con riproduzione e modalità live.
 
 ## Come funziona
 
@@ -59,7 +58,12 @@ La finestra ha tre parti:
 
 - **Sinistra**: la catena di effetti. Si aggiunge un effetto dal menu, si spunta/deseleziona per
   attivarlo, si riordina con Su/Giù, si rimuove.
-- **Centro**: anteprima del frame scelto con il cursore, che si aggiorna mentre si modificano i valori.
+- **Centro**: anteprima del frame, che si aggiorna mentre si modificano i valori. Sotto l'anteprima:
+  - **▶ Play** riproduce il video con il suo audio (o con l'audio esterno scelto). L'anteprima segue
+    l'audio inviato alla scheda, quindi immagine e suono restano sincronizzati. Il tempo di ogni frame
+    è mostrato nella barra di stato: se è alto, l'anteprima salta frame.
+  - **● Live input** prende l'audio da un ingresso (microfono, line-in) scegliendolo nel menu accanto;
+    il video scorre in loop e gli effetti seguono il suono in tempo reale.
 - **Destra**: i parametri dell'effetto selezionato. Ogni parametro numerico ha, accanto al valore,
   il menu **Audio** (rms, sub, low, mid, high, onset) e la quantità (da -1 a 1). Con "No audio" il
   parametro resta fisso.
@@ -157,7 +161,6 @@ python -m pytest -q
 
 ## Roadmap
 
-- Anteprima live: l'audio dal microfono pilota la preview del video in tempo reale.
 - Curve di risposta per i binding (lineare, esponenziale, soglia).
 - Effetti temporali (datamosh, echi tra frame) che tengono conto del frame precedente.
 - Gate per i binding (soglia sotto cui il suono non conta).

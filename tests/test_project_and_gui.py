@@ -146,3 +146,71 @@ def test_cli_gui_command_is_registered():
 
     args = build_parser().parse_args(["gui"])
     assert args.command == "gui"
+
+
+def test_playhead_wall_clock_moves_and_pauses():
+    from vglitcher.playback import Playhead
+
+    head = Playhead(None, 22050, duration=5.0)
+    assert not head.uses_audio_clock
+    head.play()
+    time.sleep(0.15)
+    moved = head.position()
+    assert moved > 0.1
+    head.pause()
+    paused_at = head.position()
+    time.sleep(0.1)
+    assert head.position() == pytest.approx(paused_at, abs=1e-6)
+    head.seek(2.0)
+    assert head.position() == pytest.approx(2.0, abs=1e-6)
+    head.close()
+
+
+def test_playhead_seek_clamps_to_duration():
+    from vglitcher.playback import Playhead
+
+    head = Playhead(None, 22050, duration=3.0)
+    head.seek(99)
+    assert head.position() == pytest.approx(3.0)
+    assert head.ended()
+    head.seek(-4)
+    assert head.position() == pytest.approx(0.0)
+
+
+def test_cached_track_does_not_analyse(clip):
+    project = Project()
+    project.open_video(clip)
+    assert project.cached_track() is None  # nothing computed yet, and asking does not compute
+    project.audio_track()
+    assert project.cached_track() is not None
+
+
+def test_window_play_and_pause_without_hanging(clip, monkeypatch):
+    from PySide6.QtWidgets import QApplication
+
+    from vglitcher.playback import Playhead
+
+    # Keep the test silent: use the wall clock instead of an output device.
+    def no_device(self):
+        self._use_audio = False
+        self._started = time.monotonic()
+
+    monkeypatch.setattr(Playhead, "_open_stream", no_device)
+
+    app = QApplication.instance() or QApplication([])
+    from vglitcher.gui.main_window import MainWindow
+
+    window = MainWindow()
+    window.project.open_video(clip)
+    window._refresh_steps()
+    window.frame_slider.setRange(0, window.project.frame_count - 1)
+    window.project.add_effect("rgb_shift")
+    window._refresh_steps(select=0)
+    window.project.set_binding(0, "r_dx", "sub", 1.0)
+    window.toggle_play()  # analysis runs in the background first
+    _wait(app, lambda: window._playhead is not None or not window._play_wanted, timeout=30)
+    _wait(app, lambda: window.frame_slider.value() > 0 or window._playhead is None, timeout=20)
+    window.toggle_play()
+    assert not window._play_wanted
+    assert window.play_button.text().startswith("▶")
+    window.close()
